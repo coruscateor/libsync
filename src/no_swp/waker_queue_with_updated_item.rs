@@ -36,6 +36,7 @@ pub struct WakerQueueWithUpdatedItemInternals<T, U>
     pub item: T,
     pub active_no_permits_queue_wakers: HashSet<u128>,
     phantom_data: PhantomData<U>
+    
 }
 
 impl<T, U> WakerQueueWithUpdatedItemInternals<T, U>

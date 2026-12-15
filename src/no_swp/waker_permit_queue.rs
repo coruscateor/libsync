@@ -458,7 +458,7 @@ impl WakerPermitQueue
                         else
                         {
 
-                            //if not then skip incrementation.
+                            //if not then skip decrementation.
 
                             continue;
                             

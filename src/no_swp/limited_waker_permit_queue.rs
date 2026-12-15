@@ -25,14 +25,17 @@ use accessorise::impl_val_getter;
 use std::fmt::Debug;
 
 use crate::PreferredMutexType;
+use crate::waker_id::get_waker_id;
 
 #[derive(Debug)]
 pub struct LimitedWakerPermitQueueInternals
 {
 
     pub no_permits_queue: VecDeque<Waker>, //Wakers that were enqueued because the were no permits available.
+    pub active_no_permits_queue_wakers: HashSet<u128>,
     pub permits: usize,
-    pub max_permits_queue: VecDeque<Waker> //Wakers that were enqueued because the maximum number of permits had been reached.
+    pub max_permits_queue: VecDeque<Waker>, //Wakers that were enqueued because the maximum number of permits had been reached.
+    pub active_max_permits_queue_wakers: HashSet<u128>
 
 }
 
@@ -46,8 +49,10 @@ impl LimitedWakerPermitQueueInternals
         {
 
             no_permits_queue: VecDeque::new(),
+            active_no_permits_queue_wakers: HashSet::new(),
             permits: 0,
-            max_permits_queue: VecDeque::new()
+            max_permits_queue: VecDeque::new(),
+            active_max_permits_queue_wakers: HashSet::new()
 
         }
 
@@ -60,8 +65,10 @@ impl LimitedWakerPermitQueueInternals
         {
 
             no_permits_queue: VecDeque::with_capacity(capacity),
+            active_no_permits_queue_wakers: HashSet::with_capacity(capacity),
             permits: 0,
-            max_permits_queue:  VecDeque::with_capacity(capacity)
+            max_permits_queue:  VecDeque::with_capacity(capacity),
+            active_max_permits_queue_wakers: HashSet::with_capacity(capacity)
 
         }
 
@@ -73,9 +80,11 @@ impl LimitedWakerPermitQueueInternals
         Self
         {
 
-            no_permits_queue: VecDeque::new(), //VecDeque::with_capacity(permits),
+            no_permits_queue: VecDeque::new(),
+            active_no_permits_queue_wakers: HashSet::new(),
             permits: permits,
-            max_permits_queue: VecDeque::new()
+            max_permits_queue: VecDeque::new(),
+            active_max_permits_queue_wakers: HashSet::new()
 
         }
 
@@ -88,8 +97,10 @@ impl LimitedWakerPermitQueueInternals
         {
 
             no_permits_queue: VecDeque::with_capacity(capacity_and_permits),
+            active_no_permits_queue_wakers: HashSet::with_capacity(capacity_and_permits),
             permits: capacity_and_permits,
-            max_permits_queue:  VecDeque::with_capacity(capacity_and_permits)
+            max_permits_queue:  VecDeque::with_capacity(capacity_and_permits),
+            active_max_permits_queue_wakers: HashSet::with_capacity(capacity_and_permits)
 
         }
 
@@ -102,8 +113,10 @@ impl LimitedWakerPermitQueueInternals
         {
 
             no_permits_queue: VecDeque::with_capacity(capacity),
+            active_no_permits_queue_wakers: HashSet::with_capacity(capacity),
             permits,
-            max_permits_queue:  VecDeque::with_capacity(capacity)
+            max_permits_queue:  VecDeque::with_capacity(capacity),
+            active_max_permits_queue_wakers: HashSet::with_capacity(capacity)
 
         }
 
@@ -521,7 +534,26 @@ impl LimitedWakerPermitQueue
                     if let Some(front_waker) = opt_front_waker
                     {
 
-                        buffer.push_back(front_waker);
+                        let waker_info = get_waker_id(&front_waker);
+
+                        //Is this waker still valid?
+
+                        if val.active_no_permits_queue_wakers.remove(&waker_info)
+                        {
+
+                            buffer.push_back(front_waker);
+
+                        }
+                        else
+                        {
+
+                            //if not then skip decrementation.
+
+                            continue;
+                            
+                        }
+
+                        //buffer.push_back(front_waker);
 
                         //does the waker need to be marked as "should wake"?
 
