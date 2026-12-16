@@ -520,7 +520,7 @@ impl WakerPermitQueue
 
                     val.permits = resultant_permits;
 
-                    //Check for wakers and wake them if present.
+                    //Check for wakers and wake one if present.
 
                     loop
                     {

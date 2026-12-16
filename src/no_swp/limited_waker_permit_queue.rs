@@ -643,9 +643,38 @@ impl LimitedWakerPermitQueue
 
                 val.permits = resultant_permits;
 
-                //Check for wakers and wake them if present.
+                //Check for wakers and wake one if present.
 
-                opt_waker = val.no_permits_queue.pop_front();
+                loop
+                {
+
+                    if let Some(front_waker) = val.no_permits_queue.pop_front()
+                    {
+
+                        let waker_id = get_waker_id(&front_waker);
+
+                        if val.active_no_permits_queue_wakers.remove(&waker_id)
+                        {
+
+                            opt_waker = Some(front_waker);
+
+                            break;
+
+                        }
+
+                    }
+                    else
+                    {
+
+                        opt_waker = None;
+
+                        break;
+                        
+                    }
+
+                }
+
+                //opt_waker = val.no_permits_queue.pop_front();
 
             }
             else
@@ -726,7 +755,14 @@ impl LimitedWakerPermitQueue
                     if let Some(front_waker) = opt_front_waker
                     {
 
-                        buffer.push_back(front_waker);
+                        let waker_id = get_waker_id(&front_waker);
+
+                        if val.active_max_permits_queue_wakers.remove(&waker_id)
+                        {
+
+                            buffer.push_back(front_waker);
+
+                        }
 
                         //does the waker need to be marked as "should wake"?
 
@@ -788,9 +824,38 @@ impl LimitedWakerPermitQueue
 
                     val.permits = resultant_permits;
 
-                    //Check for wakers and wake them if present.
+                    //Check for wakers and wake one if present.
 
-                    opt_waker = val.max_permits_queue.pop_front();
+                    loop
+                    {
+
+                        if let Some(front_waker) = val.no_permits_queue.pop_front()
+                        {
+
+                            let waker_id = get_waker_id(&front_waker);
+
+                            if val.active_no_permits_queue_wakers.remove(&waker_id)
+                            {
+
+                                opt_waker = Some(front_waker);
+
+                                break;
+
+                            }
+
+                        }
+                        else
+                        {
+
+                            opt_waker = None;
+
+                            break;
+                            
+                        }
+
+                    }
+
+                    //opt_waker = val.max_permits_queue.pop_front();
 
                 }
                 else
@@ -995,7 +1060,8 @@ impl Error for LimitedWakerPermitQueueClosedError
 pub struct LimitedWakerPermitQueueDecrementPermitsOrWait<'a>
 {
 
-    waker_permit_queue_ref: &'a LimitedWakerPermitQueue
+    waker_permit_queue_ref: &'a LimitedWakerPermitQueue,
+    opt_waker_id: Option<u128>
 
 }
 
@@ -1008,7 +1074,8 @@ impl<'a> LimitedWakerPermitQueueDecrementPermitsOrWait<'a>
         Self
         {
 
-            waker_permit_queue_ref
+            waker_permit_queue_ref,
+            opt_waker_id: None
 
         }
 
@@ -1049,25 +1116,37 @@ impl Future for LimitedWakerPermitQueueDecrementPermitsOrWait<'_>
 
                     val.permits = new_permits;
 
-                    let opt_waker = val.max_permits_queue.pop_front();
-
-                    if let Some(waker) = opt_waker
+                    loop
                     {
 
-                        drop(mg);
+                        let opt_waker = val.max_permits_queue.pop_front();
 
-                        waker.wake();
+                        if let Some(waker) = opt_waker
+                        {
 
-                        return Poll::Ready(Ok(()));
+                            let waker_id = get_waker_id(&waker);
 
-                    }
-                    else
-                    {
+                            if val.active_max_permits_queue_wakers.remove(&waker_id)
+                            {
 
-                        return Poll::Ready(Ok(()));
-                        
-                    }
+                                drop(mg);
+
+                                waker.wake();
+
+                                return Poll::Ready(Ok(()));
+
+                            }
+
+                        }
+                        else
+                        {
+
+                            return Poll::Ready(Ok(()));
+                            
+                        }
                     
+                    }
+
                 }
                 else
                 {
@@ -1100,6 +1179,34 @@ impl Future for LimitedWakerPermitQueueDecrementPermitsOrWait<'_>
         */
 
         //Poll::Ready(Ok(()))
+        
+    }
+
+}
+
+impl Drop for LimitedWakerPermitQueueDecrementPermitsOrWait<'_>
+{
+
+    fn drop(&mut self)
+    {
+        
+        #[cfg(feature="use_std_sync")]
+        let mut mg = mut_self.waker_permit_queue_ref.get_mg();
+
+        #[cfg(any(feature="use_parking_lot_sync", feature="use_parking_lot_fair_sync"))]
+        let mut mg = self.waker_permit_queue_ref.internal_mut_state.lock();
+
+        if let Some(val) = &mut *mg
+        {
+
+            if let Some(waker_id) = self.opt_waker_id
+            {
+
+                val.active_max_permits_queue_wakers.remove(&waker_id);
+
+            }
+
+        }
         
     }
 
