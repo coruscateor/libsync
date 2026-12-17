@@ -1151,9 +1151,17 @@ impl Future for LimitedWakerPermitQueueDecrementPermitsOrWait<'_>
                 else
                 {
 
+                    //Go to "sleep".
+
                     let waker = cx.waker().clone();
 
+                    let waker_id = get_waker_id(&waker);
+
+                    mut_self.opt_waker_id = Some(waker_id);
+
                     val.no_permits_queue.push_back(waker);
+
+                    val.active_no_permits_queue_wakers.insert(waker_id);
                     
                 }
 
@@ -1202,7 +1210,7 @@ impl Drop for LimitedWakerPermitQueueDecrementPermitsOrWait<'_>
             if let Some(waker_id) = self.opt_waker_id
             {
 
-                val.active_max_permits_queue_wakers.remove(&waker_id);
+                val.active_no_permits_queue_wakers.remove(&waker_id);
 
             }
 
@@ -1216,7 +1224,8 @@ impl Drop for LimitedWakerPermitQueueDecrementPermitsOrWait<'_>
 pub struct LimitedWakerPermitQueueIncrementPermitsOrWait<'a>
 {
 
-    waker_permit_queue_ref: &'a LimitedWakerPermitQueue
+    waker_permit_queue_ref: &'a LimitedWakerPermitQueue,
+    opt_waker_id: Option<u128>
 
 }
 
@@ -1229,7 +1238,8 @@ impl<'a> LimitedWakerPermitQueueIncrementPermitsOrWait<'a>
         Self
         {
 
-            waker_permit_queue_ref
+            waker_permit_queue_ref,
+            opt_waker_id: None
 
         }
 
@@ -1272,6 +1282,38 @@ impl Future for LimitedWakerPermitQueueIncrementPermitsOrWait<'_>
 
                     val.permits = new_permits;
 
+                    loop
+                    {
+
+                        let opt_waker = val.no_permits_queue.pop_front();
+
+                        if let Some(waker) = opt_waker
+                        {
+
+                            let waker_id = get_waker_id(&waker);
+
+                            if val.active_no_permits_queue_wakers.remove(&waker_id)
+                            {
+
+                                drop(mg);
+
+                                waker.wake();
+
+                                return Poll::Ready(Ok(()));
+
+                            }
+
+                        }
+                        else
+                        {
+
+                            return Poll::Ready(Ok(()));
+                            
+                        }
+                    
+                    }
+                    
+                    /*
                     let opt_waker = val.no_permits_queue.pop_front();
 
                     if let Some(waker) = opt_waker
@@ -1290,6 +1332,7 @@ impl Future for LimitedWakerPermitQueueIncrementPermitsOrWait<'_>
                         return Poll::Ready(Ok(()));
                         
                     }
+                    */
 
                 }
                 else
@@ -1299,7 +1342,13 @@ impl Future for LimitedWakerPermitQueueIncrementPermitsOrWait<'_>
 
                     let waker = cx.waker().clone();
 
+                    let waker_id = get_waker_id(&waker);
+
+                    mut_self.opt_waker_id = Some(waker_id);
+
                     val.max_permits_queue.push_back(waker);
+
+                    val.active_max_permits_queue_wakers.insert(waker_id);
                 
                 }
 
@@ -1315,6 +1364,34 @@ impl Future for LimitedWakerPermitQueueIncrementPermitsOrWait<'_>
 
         Poll::Pending
 
+    }
+
+}
+
+impl Drop for LimitedWakerPermitQueueIncrementPermitsOrWait<'_>
+{
+
+    fn drop(&mut self)
+    {
+        
+        #[cfg(feature="use_std_sync")]
+        let mut mg = mut_self.waker_permit_queue_ref.get_mg();
+
+        #[cfg(any(feature="use_parking_lot_sync", feature="use_parking_lot_fair_sync"))]
+        let mut mg = self.waker_permit_queue_ref.internal_mut_state.lock();
+
+        if let Some(val) = &mut *mg
+        {
+
+            if let Some(waker_id) = self.opt_waker_id
+            {
+
+                val.active_max_permits_queue_wakers.remove(&waker_id);
+
+            }
+
+        }
+        
     }
 
 }
